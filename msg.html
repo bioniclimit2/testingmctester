@@ -403,6 +403,43 @@
       font-size: 0.85rem;
     }
     .friend-card button:hover { background: #1d8a4b; }
+    /* DOWNLOADS TAB */
+    .dl-btn { color: #23A55A; }
+    .dl-view {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      padding: 24px;
+      gap: 20px;
+      overflow-y: auto;
+    }
+    .dl-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .dl-pill {
+      font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 10px;
+      background: #3f4147; color: #B5BAC1;
+    }
+    .dl-pill.online { background: rgba(35,165,90,0.18); color: #23A55A; }
+    .dl-pill.offline { background: rgba(242,63,67,0.18); color: #F23F43; }
+    .dl-view input[type="text"] { user-select: text; }
+    .dl-options { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; color: #B5BAC1; font-size: 0.9rem; }
+    .dl-options select {
+      background: #1E1F22; border: 1px solid #2B2D31; color: #FFF;
+      padding: 6px 10px; border-radius: 6px; outline: none; margin-left: 6px;
+    }
+    .dl-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .dl-msg { min-height: 1.2em; font-size: 0.85rem; color: #23A55A; }
+    .dl-msg.error { color: #F23F43; }
+    .dl-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; margin-right: 16px; }
+    .dl-title { color: #F2F3F5; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+    .dl-sub { color: #949BA4; font-size: 0.78rem; }
+    .dl-err { color: #F23F43; font-size: 0.8rem; }
+    .dl-state { font-size: 0.85rem; font-weight: 600; color: #949BA4; white-space: nowrap; }
+    .dl-state.working { color: #5865F2; }
+    .dl-link {
+      background: #23A55A; color: #fff; text-decoration: none;
+      padding: 6px 14px; border-radius: 4px; font-weight: 600; font-size: 0.85rem; white-space: nowrap;
+    }
+    .dl-link:hover { background: #1d8a4b; }
   </style>
 </head>
 <body>
@@ -445,6 +482,12 @@
       <div class="server-wrapper active" id="home-wrapper">
         <div class="server-pill"></div>
         <div class="server-icon home-btn" id="home-btn" title="Direct Messages">D</div>
+      </div>
+      <div class="server-wrapper" id="dl-wrapper">
+        <div class="server-pill"></div>
+        <div class="server-icon dl-btn" id="dl-btn" title="Download YouTube videos">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
+        </div>
       </div>
       <div class="divider"></div>
       <div class="server-icon add-server-btn" id="add-server-btn" title="Create Server">+</div>
@@ -491,6 +534,36 @@
         </div>
       </div>
 
+      <div class="dl-view" id="dl-section">
+        <div class="dl-top">
+          <div class="friends-header-title">Download a YouTube video</div>
+          <span class="dl-pill" id="dl-worker-status">Checking...</span>
+        </div>
+
+        <div class="add-friend-box">
+          <input type="text" id="dl-url-input" placeholder="Paste a YouTube link..." autocomplete="off" />
+          <button id="dl-submit-btn">Download</button>
+        </div>
+
+        <div class="dl-options">
+          <label>Quality
+            <select id="dl-quality">
+              <option value="720" selected>720p</option>
+              <option value="480">480p</option>
+              <option value="360">360p</option>
+            </select>
+          </label>
+          <label class="dl-check"><input type="checkbox" id="dl-audio" /> Audio only (MP3)</label>
+        </div>
+
+        <div class="dl-msg" id="dl-msg"></div>
+
+        <div>
+          <h3 style="font-size: 0.8rem; font-weight: 700; color: #949BA4; margin-bottom: 8px;">YOUR DOWNLOADS (links expire 12 hours after they finish)</h3>
+          <div class="friend-list" id="dl-list"></div>
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -509,6 +582,9 @@
     let activeDMUser = null;
     let isSignUpMode = false;
     let realtimeChannel = null;
+    let dlActive = false;
+    let dlTimer = null;
+    let dlHasActive = false;
 
     // DOM Elements
     const authOverlay = document.getElementById('auth-overlay');
@@ -550,6 +626,17 @@
     const friendUsernameInput = document.getElementById('friend-username-input');
     const sendFriendBtn = document.getElementById('send-friend-btn');
     const friendListContainer = document.getElementById('friend-list');
+
+    const dlWrapper = document.getElementById('dl-wrapper');
+    const dlBtn = document.getElementById('dl-btn');
+    const dlSection = document.getElementById('dl-section');
+    const dlUrlInput = document.getElementById('dl-url-input');
+    const dlSubmitBtn = document.getElementById('dl-submit-btn');
+    const dlQuality = document.getElementById('dl-quality');
+    const dlAudio = document.getElementById('dl-audio');
+    const dlMsg = document.getElementById('dl-msg');
+    const dlList = document.getElementById('dl-list');
+    const dlWorkerStatus = document.getElementById('dl-worker-status');
 
     // AUTH MANAGEMENT
     authToggleBtn.addEventListener('click', () => {
@@ -593,12 +680,14 @@
         loadServers();
       } else {
         currentUser = null;
+        leaveDownloads();
         authOverlay.style.display = 'flex';
       }
     });
 
     // DIRECT MESSAGES & FRIENDS NAVIGATION
     homeBtn.addEventListener('click', () => {
+      leaveDownloads();
       clearChatScreen();
       activeServerId = null;
       activeChannelId = null;
@@ -656,6 +745,7 @@
     }
 
     async function selectDMUser(friendUsername) {
+      leaveDownloads();
       clearChatScreen();
       activeDMUser = friendUsername;
       activeChannelId = null;
@@ -701,7 +791,7 @@
             serverList.insertBefore(wrapper, addServerBtn);
           });
 
-          if (!activeServerId && !activeDMUser && servers.length > 0) {
+          if (!activeServerId && !activeDMUser && !dlActive && servers.length > 0) {
             const firstServerWrapper = document.querySelector('.dynamic-server-wrapper');
             selectServer(servers[0], firstServerWrapper);
           }
@@ -710,6 +800,7 @@
     }
 
     async function selectServer(server, wrapperEl) {
+      leaveDownloads();
       clearChatScreen();
       activeDMUser = null;
       chatSection.style.display = 'flex';
@@ -905,6 +996,184 @@
       await db.from('friends').update({ status: 'accepted' }).eq('id', id);
       loadFriendsRequests();
     };
+
+    // DOWNLOADS TAB
+    const DL_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'];
+    const DL_LINK_HOURS = 12;
+
+    function isYouTubeUrl(value) {
+      try {
+        const u = new URL(value);
+        return (u.protocol === 'https:' || u.protocol === 'http:') && DL_HOSTS.includes(u.hostname.toLowerCase());
+      } catch (e) { return false; }
+    }
+
+    function setDlMsg(text, isError) {
+      dlMsg.textContent = text;
+      dlMsg.classList.toggle('error', !!isError);
+    }
+
+    function openDownloads() {
+      dlActive = true;
+      activeServerId = null;
+      activeChannelId = null;
+      activeDMUser = null;
+      if (realtimeChannel) { db.removeChannel(realtimeChannel); realtimeChannel = null; }
+      clearChatScreen();
+
+      chatSection.style.display = 'none';
+      friendsSection.style.display = 'none';
+      dlSection.style.display = 'flex';
+      addChannelBtn.style.display = 'none';
+
+      document.querySelectorAll('.server-wrapper').forEach(w => w.classList.remove('active'));
+      dlWrapper.classList.add('active');
+
+      serverNameHeader.textContent = 'Downloads';
+      channelList.innerHTML = '';
+      const item = document.createElement('div');
+      item.className = 'channel-item active';
+      item.innerHTML = '<span style="color:#949BA4;">&#11015;</span> YouTube downloader';
+      channelList.appendChild(item);
+
+      setDlMsg('', false);
+      clearTimeout(dlTimer);
+      refreshDownloads();
+    }
+
+    function leaveDownloads() {
+      dlActive = false;
+      clearTimeout(dlTimer);
+      dlSection.style.display = 'none';
+      dlWrapper.classList.remove('active');
+    }
+
+    async function refreshDownloads() {
+      if (!dlActive || !currentUser) return;
+      try {
+        await Promise.all([renderWorkerStatus(), renderDownloadList()]);
+      } catch (e) {
+        console.error('Downloads refresh error:', e);
+      }
+      if (!dlActive) return;
+      clearTimeout(dlTimer);
+      dlTimer = setTimeout(refreshDownloads, dlHasActive ? 3000 : 15000);
+    }
+
+    async function renderWorkerStatus() {
+      const { data } = await db.from('dl_worker_status').select('last_seen').eq('id', 1).maybeSingle();
+      const online = data && (Date.now() - new Date(data.last_seen).getTime()) < 90000;
+      dlWorkerStatus.textContent = online ? 'Downloader online' : 'Downloader offline - jobs will wait until it is back';
+      dlWorkerStatus.classList.toggle('online', !!online);
+      dlWorkerStatus.classList.toggle('offline', !online);
+    }
+
+    function dlStateEl(text, cls) {
+      const s = document.createElement('span');
+      s.className = 'dl-state' + (cls ? ' ' + cls : '');
+      s.textContent = text;
+      return s;
+    }
+
+    function buildDownloadCard(job) {
+      const card = document.createElement('div');
+      card.className = 'friend-card';
+
+      const info = document.createElement('div');
+      info.className = 'dl-info';
+
+      const title = document.createElement('div');
+      title.className = 'dl-title';
+      title.textContent = job.title || job.url;
+      info.appendChild(title);
+
+      const sub = document.createElement('div');
+      sub.className = 'dl-sub';
+      const kind = job.audio_only ? 'Audio (MP3)' : job.quality + 'p video';
+      sub.textContent = kind + ' \u00b7 ' + new Date(job.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      info.appendChild(sub);
+
+      if (job.status === 'error' && job.error) {
+        const err = document.createElement('div');
+        err.className = 'dl-err';
+        err.textContent = job.error;
+        info.appendChild(err);
+      }
+      card.appendChild(info);
+
+      const ageHours = (Date.now() - new Date(job.updated_at).getTime()) / 3600000;
+      if (job.status === 'pending') {
+        card.appendChild(dlStateEl('Queued...'));
+      } else if (job.status === 'working') {
+        card.appendChild(dlStateEl('Downloading...', 'working'));
+      } else if (job.status === 'error') {
+        card.appendChild(dlStateEl('Failed'));
+      } else if (job.status === 'expired' || (job.status === 'done' && ageHours > DL_LINK_HOURS)) {
+        card.appendChild(dlStateEl('Expired'));
+      } else if (job.status === 'done' && job.download_url && job.download_url.startsWith(SUPABASE_URL)) {
+        const a = document.createElement('a');
+        a.className = 'dl-link';
+        a.textContent = 'Download';
+        a.href = job.download_url + (job.download_url.includes('?') ? '&' : '?') + 'download=';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        card.appendChild(a);
+      }
+      return card;
+    }
+
+    async function renderDownloadList() {
+      const { data, error } = await db.from('dl_jobs')
+        .select('*')
+        .eq('user_id', currentUser.id)
+        .order('created_at', { ascending: false })
+        .limit(15);
+
+      dlList.innerHTML = '';
+      if (error) {
+        dlHasActive = false;
+        const p = document.createElement('div');
+        p.className = 'dl-sub';
+        p.textContent = 'Could not load downloads: ' + error.message;
+        dlList.appendChild(p);
+        return;
+      }
+
+      dlHasActive = data.some(j => j.status === 'pending' || j.status === 'working');
+      if (data.length === 0) {
+        const p = document.createElement('div');
+        p.className = 'dl-sub';
+        p.textContent = 'Nothing yet. Paste a link above to get started.';
+        dlList.appendChild(p);
+        return;
+      }
+      data.forEach(job => dlList.appendChild(buildDownloadCard(job)));
+    }
+
+    async function submitDownload() {
+      const url = dlUrlInput.value.trim();
+      if (!isYouTubeUrl(url)) return setDlMsg('Please paste a valid YouTube link.', true);
+      if (!currentUser) return;
+
+      dlSubmitBtn.disabled = true;
+      const { error } = await db.from('dl_jobs').insert([{
+        url,
+        quality: dlQuality.value,
+        audio_only: dlAudio.checked
+      }]);
+      dlSubmitBtn.disabled = false;
+
+      if (error) return setDlMsg(error.message, true);
+
+      dlUrlInput.value = '';
+      setDlMsg('Queued! It will show up below when it is ready.', false);
+      clearTimeout(dlTimer);
+      refreshDownloads();
+    }
+
+    dlBtn.addEventListener('click', openDownloads);
+    dlSubmitBtn.addEventListener('click', submitDownload);
+    dlUrlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitDownload(); });
 
     // FETCH MESSAGES & RENDER CHAT
     async function fetchMessages() {
